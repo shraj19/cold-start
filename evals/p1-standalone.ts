@@ -10,7 +10,7 @@
  * Run with: pnpm run eval:p1
  */
 
-import { readFileSync } from "fs";
+import { readFileSync, existsSync } from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 
@@ -19,12 +19,16 @@ import { extract } from "../src/extract/index.js";
 import type { Output } from "../src/types/index.js";
 import type { Answers } from "../src/validator/types.js";
 
-// Load example dataset
+// Load dataset (dev by default, example if dev not available)
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const devDir = path.join(__dirname, "../dev");
 const exampleDir = path.join(__dirname, "../example");
-const input = readInput(exampleDir);
+
+// Try dev first, fall back to example
+const dataDir = existsSync(path.join(devDir, "answers/answers.json")) ? devDir : exampleDir;
+const input = readInput(dataDir);
 const answers: Answers = JSON.parse(
-  readFileSync(path.join(exampleDir, "answers/answers.json"), "utf-8")
+  readFileSync(path.join(dataDir, "answers/answers.json"), "utf-8")
 );
 
 // ============================================================
