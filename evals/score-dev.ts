@@ -37,9 +37,9 @@ console.log("=".repeat(60) + "\n");
   let total = 0;
   const mismatches: string[] = [];
 
-  for (const c of answers.chats) {
+  for (const c of answers.chats as Array<{ chat_id: string; person?: string; organisation?: string }>) {
     total++;
-    const mine = outMap.get(c.chat_id);
+    const mine = outMap.get(c.chat_id) as { chat_id: string; person?: string; organisation?: string } | undefined;
     if (!mine) {
       mismatches.push(`${c.chat_id}: missing`);
       continue;

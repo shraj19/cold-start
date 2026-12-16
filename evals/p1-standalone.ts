@@ -251,7 +251,7 @@ function scoreSourceMessageValidity(output: Output) {
       continue;
     }
 
-    const msgText = sourceMsg.text.toLowerCase();
+    const msgText = sourceMsg.body.toLowerCase();
     const titleWords = loop.title
       .toLowerCase()
       .split(/\s+/)
