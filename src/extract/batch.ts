@@ -17,10 +17,11 @@ export interface BatchOptions {
 const MODEL_PRESETS: Record<string, BatchOptions> = {
   // OpenRouter FREE 1M context models (best for testing)
   'baidu/ernie-5.5-flash-preview:free':         { maxTokens: 150_000, overlapTokens: 15_000 },
-  'baidu/ernie-5.5-flash-preview':              { maxTokens: 150_000, overlapTokens: 15_000 },
-  'nvidia/nemotron-3.5-super-vl:free':          { maxTokens: 800_000, overlapTokens: 50_000 },
-  'nvidia/nemotron-3-ultra-550b-a55b:free':     { maxTokens: 800_000, overlapTokens: 50_000 },
-  'nvidia/nemotron-3.5-lightning:free':         { maxTokens: 800_000, overlapTokens: 50_000 },
+  'baidu/ernie-5.5-flash-preview':              { maxTokens: 20_000, overlapTokens: 2_000 },
+  'nvidia/nemotron-3.5-super-vl:free':          { maxTokens: 10_000, overlapTokens: 1_000 },
+  'nvidia/nemotron-3-ultra-550b-a55b:free':     { maxTokens: 10_000, overlapTokens: 1_000 },
+  'nvidia/nemotron-3.5-lightning:free':         { maxTokens: 10_000, overlapTokens: 1_000 },
+  'liquidai/lfm3-1.7b:free':                    { maxTokens: 20_000, overlapTokens: 2_000 },  // 262K context, very fast
   'thinkingmachines/inkling:free':              { maxTokens: 800_000, overlapTokens: 50_000 },
   'thinkingmachines/inkling-2-small:free':      { maxTokens: 800_000, overlapTokens: 50_000 },
   

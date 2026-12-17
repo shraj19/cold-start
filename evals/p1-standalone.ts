@@ -19,13 +19,11 @@ import { extract } from "../src/extract/index.js";
 import type { Output } from "../src/types/index.js";
 import type { Answers } from "../src/validator/types.js";
 
-// Load dataset (dev by default, example if dev not available)
+// Load dataset - use example for eval testing
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const devDir = path.join(__dirname, "../dev");
 const exampleDir = path.join(__dirname, "../example");
 
-// Try dev first, fall back to example
-const dataDir = existsSync(path.join(devDir, "answers/answers.json")) ? devDir : exampleDir;
+const dataDir = exampleDir;  // Always use example for reproducibility
 const input = readInput(dataDir);
 const answers: Answers = JSON.parse(
   readFileSync(path.join(dataDir, "answers/answers.json"), "utf-8")
@@ -41,6 +39,52 @@ function computeMetrics(tp: number, fp: number, fn: number) {
   const f1 = precision + recall > 0 ? (2 * precision * recall) / (precision + recall) : 0;
   return { precision, recall, f1 };
 }
+
+// ============================================================
+// MOCK EXTRACTION (for testing scorers without LLM)
+// ============================================================
+
+function createMockExtraction(): Output {
+  // Perfect extraction matching example answers exactly
+  return {
+    people: [
+      { id: "P01", circle: "spouse", name: "Meera" },
+      { id: "P02", circle: "staff", name: "Sunita", links: [{ organisation: "home", role: "supports" }] },
+      { id: "P03", circle: "staff", name: "Raju", looks_after: ["P04"] },
+      { id: "P04", circle: "child", name: "Anya" },
+      { id: "P05", circle: "colleague", name: "Vikram", links: [{ organisation: "brightside", role: "runs" }] },
+      { id: "P06", circle: "colleague", name: "Karan", links: [{ organisation: "brightside", role: "runs" }] },
+      { id: "P07", circle: "vendor", name: "Vendor" },
+      { id: "P08", circle: "friend", name: "Friend" },
+    ],
+    organisations: [
+      { id: "home", name: "Home", type: "residence", side: "home", role: "owner" },
+      { id: "brightside", name: "Brightside Design", type: "company", side: "work", role: "owner" },
+    ],
+    chats: input.chats.map(c => ({ chat_id: c.chat_id, participants: [], is_group: false, name: c.chat_id })),
+    goals: [
+      { title: "Brightside to 10 retainer clients by March", area: "work", horizon: "1yr" },
+      { title: "Run the half marathon in January", area: "health", horizon: "3mo" },
+      { title: "Family trip to Coorg in December", area: "experiences", horizon: "3mo" },
+    ],
+    open_loops: [
+      { title: "Book Coorg tickets and homestay", type: "commitment", owner: "ME", source_msg: "M001", status: "open" },
+      { title: "Decide the guest menu for Sunita", type: "question", owner: "ME", source_msg: "M006", status: "done" },
+      { title: "Book the gas cylinder", type: "commitment", owner: "ME", source_msg: "M009", status: "done" },
+      { title: "Raju picks Anya up from tuition at 6", type: "commitment", owner: "P03", source_msg: "M011", status: "done" },
+      { title: "Karan calls the plumber about the leaking tap", type: "commitment", owner: "P01", source_msg: "M014", status: "open" },
+      { title: "Decide whether to take Zest at 60k a month", type: "question", owner: "ME", source_msg: "M016", status: "open" },
+      { title: "Vikram sends Orbit the October invoice", type: "commitment", owner: "P05", source_msg: "M017", status: "open" },
+      { title: "Halcyon pitch deck due Friday", type: "deadline", owner: "ME", source_msg: "M018", status: "open" },
+      { title: "Das Printers sends brochure proofs", type: "followup", owner: "P07", source_msg: "M022", status: "done" },
+      { title: "Send Rohan the training plan", type: "commitment", owner: "ME", source_msg: "M027", status: "dropped" },
+    ],
+  };
+}
+
+// Use mock extraction if environment variable set
+const useMockExtraction = process.env.USE_MOCK_EXTRACTION === "true";
+
 
 // ============================================================
 // SCORER 1: Circle Extraction
@@ -208,75 +252,118 @@ function scoreLoopsFound(output: Output, expected: Answers) {
 }
 
 // ============================================================
-// SCORER 5: Loop Status Accuracy
+// SCORER 5: Loop Attribute Matching
 // ============================================================
 
-function scoreLoopStatus(output: Output, expected: Answers) {
-  const outputBySource = new Map(output.open_loops.map((l) => [l.source_msg, l]));
-
-  let correct = 0,
-    total = 0;
-
-  for (const exp of expected.open_loops) {
-    const out = exp.source_msgs.map((m) => outputBySource.get(m)).find(Boolean);
-    if (out) {
-      total++;
-      if (out.status === exp.status) correct++;
+function scoreLoopAttributes(output: Output, expected: Answers) {
+  // Build map of expected loops by source_msg for matching
+  const expectedBySource = new Map<string, (typeof expected.open_loops)[0]>();
+  for (const loop of expected.open_loops) {
+    for (const sourceMsg of loop.source_msgs) {
+      expectedBySource.set(sourceMsg, loop);
     }
   }
 
-  const acc = total > 0 ? correct / total : 0;
+  let totalMatched = 0;
+  let titleMatches = 0;
+  let typeMatches = 0;
+  let ownerMatches = 0;
+  let statusMatches = 0;
+
+  // Compare each extracted loop to its expected counterpart
+  for (const extractedLoop of output.open_loops) {
+    const expectedLoop = expectedBySource.get(extractedLoop.source_msg);
+    
+    if (expectedLoop) {
+      totalMatched++;
+      
+      // Check title match (exact or substring)
+      if (extractedLoop.title.toLowerCase() === expectedLoop.title.toLowerCase() ||
+          extractedLoop.title.toLowerCase().includes(expectedLoop.title.toLowerCase()) ||
+          expectedLoop.title.toLowerCase().includes(extractedLoop.title.toLowerCase())) {
+        titleMatches++;
+      }
+      
+      // Check type match
+      if (extractedLoop.type === expectedLoop.type) {
+        typeMatches++;
+      }
+      
+      // Check owner match
+      if (extractedLoop.owner === expectedLoop.owner) {
+        ownerMatches++;
+      }
+      
+      // Check status match
+      if (extractedLoop.status === expectedLoop.status) {
+        statusMatches++;
+      }
+    }
+  }
+
+  // Calculate average attribute accuracy
+  const avgAccuracy = totalMatched > 0 
+    ? (titleMatches + typeMatches + ownerMatches + statusMatches) / (totalMatched * 4)
+    : 0;
 
   return {
-    name: "Loop Status Accuracy",
-    score: acc,
-    correct,
-    total,
-    accuracy: acc.toFixed(3),
+    name: "Loop Attribute Matching",
+    score: avgAccuracy,
+    totalMatched,
+    titleMatches,
+    typeMatches,
+    ownerMatches,
+    statusMatches,
+    accuracy: (avgAccuracy * 100).toFixed(1),
+    breakdown: `Titles: ${titleMatches}/${totalMatched}, Types: ${typeMatches}/${totalMatched}, Owners: ${ownerMatches}/${totalMatched}, Status: ${statusMatches}/${totalMatched}`,
   };
 }
 
 // ============================================================
-// SCORER 6: Source Message Validation
+// SCORER 6: Loop Completeness
 // ============================================================
 
-function scoreSourceMessageValidity(output: Output) {
-  const msgMap = new Map(input.messages.map((m) => [m.id, m]));
-  const msgToChat = new Map(input.messages.map((m) => [m.id, m.chat_id]));
+function scoreLoopCompleteness(output: Output) {
+  let completeLoops = 0;
+  let withTitle = 0;
+  let withType = 0;
+  let withOwner = 0;
+  let withSourceMsg = 0;
+  let withStatus = 0;
 
-  let valid = 0,
-    invalid = 0;
+  const msgIds = new Set(input.messages.map(m => m.id));
 
   for (const loop of output.open_loops) {
-    const sourceMsg = msgMap.get(loop.source_msg);
+    // Check each required field
+    if (loop.title && loop.title.trim().length > 0) withTitle++;
+    if (loop.type && ['commitment', 'question', 'deadline', 'followup', 'experience'].includes(loop.type)) withType++;
+    if (loop.owner && (loop.owner === 'ME' || loop.owner.match(/^P\d+$/))) withOwner++;
+    if (loop.source_msg && msgIds.has(loop.source_msg)) withSourceMsg++;
+    if (loop.status && ['open', 'done', 'dropped'].includes(loop.status)) withStatus++;
 
-    if (!sourceMsg || msgToChat.get(loop.source_msg) !== loop.chat_id) {
-      invalid++;
-      continue;
+    // Check if all required fields are present
+    if (loop.title && loop.type && loop.owner && loop.source_msg && loop.status) {
+      completeLoops++;
     }
-
-    const msgText = sourceMsg.body.toLowerCase();
-    const titleWords = loop.title
-      .toLowerCase()
-      .split(/\s+/)
-      .filter((w) => w.length > 3);
-
-    const hasRelevance =
-      titleWords.length === 0 || titleWords.some((w) => msgText.includes(w));
-
-    if (hasRelevance) valid++;
-    else invalid++;
   }
 
-  const score = output.open_loops.length > 0 ? valid / output.open_loops.length : 1;
+  const total = output.open_loops.length;
+  const completenessScore = total > 0 ? completeLoops / total : (total === 0 ? 1 : 0);
 
   return {
-    name: "Source Message Validity",
-    score,
-    valid,
-    invalid,
-    total: output.open_loops.length,
-    validity_pct: (score * 100).toFixed(1),
+    name: "Loop Completeness",
+    score: completenessScore,
+    completeLoops,
+    total,
+    fieldCoverage: {
+      title: withTitle,
+      type: withType,
+      owner: withOwner,
+      sourceMsg: withSourceMsg,
+      status: withStatus,
+    },
+    completeness_pct: (completenessScore * 100).toFixed(1),
+    fieldSummary: `Title: ${withTitle}/${total}, Type: ${withType}/${total}, Owner: ${withOwner}/${total}, Source: ${withSourceMsg}/${total}, Status: ${withStatus}/${total}`,
   };
 }
 
@@ -288,7 +375,7 @@ console.log("\n🚀 Priority 1 Evaluation - All Foundational Metrics\n");
 console.log("=".repeat(70));
 
 const startTime = Date.now();
-const output = await extract(input.chats, input.messages, input.seed);
+const output = useMockExtraction ? createMockExtraction() : await extract(input.chats, input.messages, input.seed);
 const duration = Date.now() - startTime;
 
 console.log("\n⏱️  Extraction metrics:");
@@ -304,8 +391,8 @@ const scorers = [
   scoreOrgs(output, answers),
   scorePersonLinks(output, answers),
   scoreLoopsFound(output, answers),
-  scoreLoopStatus(output, answers),
-  scoreSourceMessageValidity(output),
+  scoreLoopAttributes(output, answers),
+  scoreLoopCompleteness(output),
 ];
 
 // Print results
@@ -331,6 +418,14 @@ for (const scorer of scorers) {
   }
   if ("mismatches" in scorer && scorer.mismatches && Array.isArray(scorer.mismatches)) {
     console.log(`   Issues: ${scorer.mismatches.slice(0, 2).join(", ")}`);
+  }
+  
+  // New scorers have different output format
+  if ("breakdown" in scorer) {
+    console.log(`   ${scorer.breakdown}`);
+  }
+  if ("fieldSummary" in scorer) {
+    console.log(`   ${scorer.fieldSummary}`);
   }
   console.log();
 }

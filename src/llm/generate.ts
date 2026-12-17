@@ -27,7 +27,7 @@ export async function generate<T>(
   schema: z.ZodType<T>,
   options: GenerateOptions = {}
 ): Promise<T> {
-  const { system, temperature = 0, maxRetries = 5, maxFixAttempts = 2 } = options;
+  const { system, temperature = 0, maxRetries = 5, maxFixAttempts = 2, maxOutputTokens = 4096 } = options;
 
   // Try structured output first
   try {
@@ -39,7 +39,8 @@ export async function generate<T>(
         system,
         output: Output.object({ schema }),
         temperature,
-      }),
+        maxCompletionTokens: maxOutputTokens,
+      } as Parameters<typeof generateText>[0]),
       { maxRetries }
     );
     if (result?.output !== undefined) {
@@ -47,7 +48,12 @@ export async function generate<T>(
       return result.output as T;
     }
   } catch (err) {
-    console.error(`  Structured failed: ${(err as Error).message?.slice(0, 100)}`);
+    const errMsg = (err as Error).message || String(err);
+    console.error(`  Structured failed: ${errMsg.slice(0, 200)}`);
+    // If it's an auth/account error, log more context
+    if (errMsg.includes('User not found') || errMsg.includes('Invalid') || errMsg.includes('unauthorized')) {
+      console.error(`  [ERROR DETAIL] This appears to be an auth/account issue. Full error:\n${JSON.stringify(err, null, 2)}`);
+    }
   }
 
   // Fallback to text + parse
@@ -57,7 +63,13 @@ export async function generate<T>(
   for (let attempt = 0; attempt < maxFixAttempts; attempt++) {
     try {
       const result = await withRetry(
-        () => generateText({ model, prompt, system: jsonSystem, temperature }),
+        () => generateText({ 
+          model, 
+          prompt, 
+          system: jsonSystem, 
+          temperature,
+          maxCompletionTokens: maxOutputTokens,
+        } as Parameters<typeof generateText>[0]),
         { maxRetries }
       );
       
@@ -66,7 +78,12 @@ export async function generate<T>(
       console.error(`  Success on text attempt ${attempt + 1}`);
       return validated;
     } catch (err) {
-      console.error(`  Attempt ${attempt + 1} failed: ${(err as Error).message?.slice(0, 100)}`);
+      const errMsg = (err as Error).message || String(err);
+      console.error(`  Attempt ${attempt + 1} failed: ${errMsg.slice(0, 200)}`);
+      // Log full error for the last attempt
+      if (attempt === maxFixAttempts - 1) {
+        console.error(`  [FINAL ERROR] Text mode failed on attempt ${attempt + 1}/${maxFixAttempts}:\n${JSON.stringify(err, null, 2)}`);
+      }
     }
   }
 
@@ -87,10 +104,31 @@ export async function generatePlainText(
   prompt: string,
   options: GenerateOptions = {}
 ): Promise<string> {
-  const { system, temperature = 0, maxRetries = 5 } = options;
-  const result = await withRetry(
-    () => generateText({ model, prompt, system, temperature }),
-    { maxRetries }
-  );
-  return result.text;
+  const { system, temperature = 0, maxRetries = 5, maxOutputTokens = 4096 } = options;
+  try {
+    const result = await withRetry(
+      () => generateText({ 
+        model, 
+        prompt, 
+        system, 
+        temperature,
+        // Use maxCompletionTokens instead of maxTokens (more explicit)
+        maxCompletionTokens: maxOutputTokens,
+      } as Parameters<typeof generateText>[0]),
+      { maxRetries }
+    );
+    return result.text;
+  } catch (err) {
+    const errMsg = (err as Error).message || String(err);
+    console.error(`  [LLM ERROR in generatePlainText] ${errMsg}`);
+    
+    // Log the full error object for debugging
+    if (err && typeof err === 'object') {
+      const errObj = err as Record<string, unknown>;
+      if (errObj.status) console.error(`    Status: ${errObj.status}`);
+      if (errObj.error) console.error(`    Error body: ${JSON.stringify(errObj.error, null, 2)}`);
+      if (errObj.response) console.error(`    Response: ${JSON.stringify(errObj.response, null, 2)}`);
+    }
+    throw err;
+  }
 }

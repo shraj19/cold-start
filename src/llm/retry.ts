@@ -53,14 +53,35 @@ export async function withRetry<T>(
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     try {
-      return await fn();
+      // Add timeout to prevent hanging indefinitely (120s for slow free models)
+      return await Promise.race([
+        fn(),
+        new Promise<T>((_, reject) => 
+          setTimeout(() => reject(new Error('Request timeout (120s)')), 120000)
+        )
+      ]);
     } catch (error) {
       lastError = error instanceof Error ? error : new Error(String(error));
 
       // Log full error for debugging
       console.error(`  [DEBUG] Attempt ${attempt + 1} error: ${lastError.message}`);
+      
+      // Log full error details if it has a cause or status
+      if ('cause' in lastError) {
+        console.error(`  [DEBUG] Error cause: ${JSON.stringify(lastError.cause, null, 2)}`);
+      }
+      if ('status' in lastError) {
+        console.error(`  [DEBUG] Status code: ${lastError.status}`);
+      }
+      if ('response' in lastError) {
+        console.error(`  [DEBUG] Response: ${JSON.stringify(lastError.response, null, 2)}`);
+      }
 
       if (!isRetryableError(lastError) || attempt === maxRetries) {
+        // Log additional context before throwing
+        if (attempt === maxRetries) {
+          console.error(`  [DEBUG] Max retries (${maxRetries}) exceeded. Throwing original error.`);
+        }
         throw lastError; // Throw original error, not wrapped
       }
 

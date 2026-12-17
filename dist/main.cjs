@@ -21018,10 +21018,12 @@ var env = createEnv({
 var MODEL_PRESETS = {
   // OpenRouter FREE 1M context models (best for testing)
   "baidu/ernie-5.5-flash-preview:free": { maxTokens: 15e4, overlapTokens: 15e3 },
-  "baidu/ernie-5.5-flash-preview": { maxTokens: 15e4, overlapTokens: 15e3 },
-  "nvidia/nemotron-3.5-super-vl:free": { maxTokens: 8e5, overlapTokens: 5e4 },
-  "nvidia/nemotron-3-ultra-550b-a55b:free": { maxTokens: 8e5, overlapTokens: 5e4 },
-  "nvidia/nemotron-3.5-lightning:free": { maxTokens: 8e5, overlapTokens: 5e4 },
+  "baidu/ernie-5.5-flash-preview": { maxTokens: 2e4, overlapTokens: 2e3 },
+  "nvidia/nemotron-3.5-super-vl:free": { maxTokens: 1e4, overlapTokens: 1e3 },
+  "nvidia/nemotron-3-ultra-550b-a55b:free": { maxTokens: 1e4, overlapTokens: 1e3 },
+  "nvidia/nemotron-3.5-lightning:free": { maxTokens: 1e4, overlapTokens: 1e3 },
+  "liquidai/lfm3-1.7b:free": { maxTokens: 2e4, overlapTokens: 2e3 },
+  // 262K context, very fast
   "thinkingmachines/inkling:free": { maxTokens: 8e5, overlapTokens: 5e4 },
   "thinkingmachines/inkling-2-small:free": { maxTokens: 8e5, overlapTokens: 5e4 },
   // DeepSeek V4.1 Flash 1017 - submission model, 1M context, ~0.24x baseline cost
@@ -45703,11 +45705,28 @@ async function withRetry(fn, options = {}) {
   let lastError;
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     try {
-      return await fn();
+      return await Promise.race([
+        fn(),
+        new Promise(
+          (_, reject) => setTimeout(() => reject(new Error("Request timeout (120s)")), 12e4)
+        )
+      ]);
     } catch (error62) {
       lastError = error62 instanceof Error ? error62 : new Error(String(error62));
       console.error(`  [DEBUG] Attempt ${attempt + 1} error: ${lastError.message}`);
+      if ("cause" in lastError) {
+        console.error(`  [DEBUG] Error cause: ${JSON.stringify(lastError.cause, null, 2)}`);
+      }
+      if ("status" in lastError) {
+        console.error(`  [DEBUG] Status code: ${lastError.status}`);
+      }
+      if ("response" in lastError) {
+        console.error(`  [DEBUG] Response: ${JSON.stringify(lastError.response, null, 2)}`);
+      }
       if (!isRetryableError(lastError) || attempt === maxRetries) {
+        if (attempt === maxRetries) {
+          console.error(`  [DEBUG] Max retries (${maxRetries}) exceeded. Throwing original error.`);
+        }
         throw lastError;
       }
       const retryAfterMs = extractRetryAfterMs(lastError.message);
@@ -45728,12 +45747,31 @@ function sleep(ms) {
 
 // src/llm/generate.ts
 async function generatePlainText(prompt, options = {}) {
-  const { system, temperature = 0, maxRetries = 5 } = options;
-  const result = await withRetry(
-    () => generateText({ model, prompt, system, temperature }),
-    { maxRetries }
-  );
-  return result.text;
+  const { system, temperature = 0, maxRetries = 5, maxOutputTokens = 4096 } = options;
+  try {
+    const result = await withRetry(
+      () => generateText({
+        model,
+        prompt,
+        system,
+        temperature,
+        // Use maxCompletionTokens instead of maxTokens (more explicit)
+        maxCompletionTokens: maxOutputTokens
+      }),
+      { maxRetries }
+    );
+    return result.text;
+  } catch (err) {
+    const errMsg = err.message || String(err);
+    console.error(`  [LLM ERROR in generatePlainText] ${errMsg}`);
+    if (err && typeof err === "object") {
+      const errObj = err;
+      if (errObj.status) console.error(`    Status: ${errObj.status}`);
+      if (errObj.error) console.error(`    Error body: ${JSON.stringify(errObj.error, null, 2)}`);
+      if (errObj.response) console.error(`    Response: ${JSON.stringify(errObj.response, null, 2)}`);
+    }
+    throw err;
+  }
 }
 
 // src/extract/prompts.ts
