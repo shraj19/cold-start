@@ -1,0 +1,70 @@
+{
+  "metadata": {
+    "model": "unknown",
+    "dataset": "dev",
+    "timestamp": "2026-12-18T11:53:47.374Z",
+    "validation_errors": 0
+  },
+  "validation": {
+    "valid": true,
+    "errors": []
+  },
+  "scores": {
+    "byCategory": {
+      "circles": {
+        "score": 0.7317073170731707,
+        "points": 8.78048780487805,
+        "label": "Circles"
+      },
+      "organisations": {
+        "score": 0.06941675895164268,
+        "points": 0.5553340716131414,
+        "label": "Organisations"
+      },
+      "chats": {
+        "score": 0.8048780487804879,
+        "points": 6.439024390243903,
+        "label": "Chats"
+      },
+      "goals": {
+        "score": 0,
+        "points": 0,
+        "label": "Goals"
+      },
+      "loops_found": {
+        "score": 0.16793893129770993,
+        "points": 2.351145038167939,
+        "label": "Open loops found"
+      },
+      "loops_closed": {
+        "score": 0.10810810810810811,
+        "points": 1.5135135135135136,
+        "label": "Open loops closed right"
+      },
+      "help": {
+        "score": 0,
+        "points": 0,
+        "label": "Where to help"
+      }
+    },
+    "total": {
+      "earned": 19.639504818416544,
+      "possible": 74,
+      "percentage": 26.539871376238573
+    }
+  },
+  "output": {
+    "people": 180,
+    "organisations": 21,
+    "chats": 138,
+    "goals": 4,
+    "open_loops": 57
+  },
+  "expected": {
+    "people": 51,
+    "organisations": 7,
+    "chats": 82,
+    "goals": 0,
+    "open_loops": 74
+  }
+}
