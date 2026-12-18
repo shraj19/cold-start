@@ -9,7 +9,8 @@
     "build": "esbuild src/main.ts --bundle --platform=node --format=cjs --outfile=dist/main.cjs",
     "typecheck": "tsc --noEmit",
     "eval": "tsx evals/main.ts",
-    "eval:p1": "tsx evals/p1-standalone.ts"
+    "eval:p1": "tsx evals/p1-standalone.ts",
+    "eval:dev": "tsx evals/eval-dev.ts"
   },
   "dependencies": {
     "@ai-sdk/openai": "^3.0.2",
